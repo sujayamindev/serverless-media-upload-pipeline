@@ -70,6 +70,10 @@ def validate_image_content(file_content, filename):
             # Re-open for format check (verify() closes the file)
             img = Image.open(io.BytesIO(file_content))
             img_format = img.format.lower() if img.format else 'unknown'
+
+            # verify() doesn't decode JPEG data, so a cut-off JPEG passes it.
+            # Decoding the whole image raises an error if any of it is missing.
+            img.load()
             
             logger.info(f"Image format verified for {filename}: {img_format}")
                         
