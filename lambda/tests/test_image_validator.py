@@ -203,25 +203,35 @@ def test_dynamo_record_created_for_approved_file(aws_credentials):
 
 @mock_aws
 def test_corrupted_image_is_rejected(aws_credentials):
-    """A file with JPEG magic bytes but truncated/corrupted data should be rejected."""
+    """A JPEG with garbage after its magic bytes, or cut in half, should be rejected."""
     lambda_function = _load()
 
     s3, table = _setup_aws()
 
-    # JPEG starts with FF D8 but rest is garbage
-    corrupted = b"\xff\xd8\xff\xe0" + b"\x00" * 100
-    key = "incoming/corrupted.jpg"
-    s3.put_object(
-        Bucket=BUCKET_NAME,
-        Key=key,
-        Body=corrupted,
-        ContentType="image/jpeg",
-    )
+    # Noise keeps the files large, so half of one still includes every header.
+    noise = Image.frombytes("RGB", (200, 200), os.urandom(200 * 200 * 3))
+    baseline, progressive = io.BytesIO(), io.BytesIO()
+    noise.save(baseline, format="JPEG")
+    noise.save(progressive, format="JPEG", progressive=True)
+    whole, whole_progressive = baseline.getvalue(), progressive.getvalue()
 
-    lambda_function.lambda_handler(_make_s3_event(key), {})
+    cases = {
+        # JPEG starts with FF D8 but rest is garbage
+        "corrupted.jpg": (b"\xff\xd8\xff\xe0" + b"\x00" * 100, "rejected"),
+        "cut.jpg": (whole[: len(whole) // 2], "rejected"),
+        "cut-progressive.jpg": (whole_progressive[: len(whole_progressive) // 2], "rejected"),
+        # The same images, complete, must still pass
+        "whole.jpg": (whole, "approved"),
+        "whole-progressive.jpg": (whole_progressive, "approved"),
+    }
+    for name, (body, expected) in cases.items():
+        key = f"incoming/{name}"
+        s3.put_object(Bucket=BUCKET_NAME, Key=key, Body=body, ContentType="image/jpeg")
 
-    item = table.get_item(Key={"media_id": "corrupted.jpg"})["Item"]
-    assert item["status"] == "rejected"
+        lambda_function.lambda_handler(_make_s3_event(key), {})
+
+        item = table.get_item(Key={"media_id": name})["Item"]
+        assert item["status"] == expected, name
 
 @mock_aws
 def test_processing_error_moves_to_rejected(aws_credentials):
