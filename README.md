@@ -158,21 +158,25 @@ No API server sits in the **upload path**. S3 enforces the size, type and path l
 
 ### Prerequisites
 
-- Node.js 18+ and npm
+- Node.js 20.19+ or 22.12+, and npm
 - Python 3.12+
 - AWS CLI configured (`aws configure`)
-- Terraform 1.5+
+- Terraform 1.10+
 
 ### Frontend
 
 ```bash
 cd frontend
 cp .env.example .env
-# Fill in VITE_API_BASE_URL, VITE_COGNITO_USER_POOL_ID, VITE_COGNITO_CLIENT_ID
+# Fill in VITE_COGNITO_USER_POOL_ID and VITE_COGNITO_CLIENT_ID
 npm install
-npm run dev
+npm run dev:mock
 # → http://localhost:5173
 ```
+
+`dev:mock` replaces API Gateway, Lambda and S3 with an in-memory backend, so you can try the whole upload flow without calling them. Uploads are lost when the dev server restarts. Sign-in still uses a real Cognito user pool.
+
+To run the frontend against your deployed API instead, set `VITE_API_BASE_URL` in `.env` and use `npm run dev`. API Gateway and S3 only accept browser requests from the CloudFront and custom domains, so first add `http://localhost:5173` to `frontend_origins` in `terraform/main.tf` and apply it.
 
 ### Lambda tests
 
